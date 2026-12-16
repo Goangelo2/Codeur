@@ -1,0 +1,54 @@
+name: Lancer l'IA et exposer l'interface web
+
+on:
+  workflow_dispatch:
+
+jobs:
+  run-ai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Installer dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install fastapi uvicorn huggingface-hub llama-cpp-python
+
+      - name: Télécharger cloudflared
+        run: |
+          wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O cloudflared
+          chmod +x cloudflared
+
+      - name: Démarrer le serveur IA
+        run: |
+          nohup python server.py > /tmp/server.log 2>&1 &
+          echo "Attente du serveur..."
+          for i in $(seq 1 120); do
+            if curl -s http://127.0.0.1:7860 > /dev/null; then
+              echo "✅ Serveur prêt"
+              break
+            fi
+            sleep 5
+          done
+          tail -n 20 /tmp/server.log
+
+      - name: Ouvrir le tunnel public
+        run: |
+          nohup ./cloudflared tunnel --url http://127.0.0.1:7860 > /tmp/cloudflared.log 2>&1 &
+          sleep 10
+          URL=$(grep -o 'https://[^ ]*trycloudflare.com' /tmp/cloudflared.log | head -1)
+          echo "🌐 URL PUBLIQUE : $URL"
+          echo "## 🌐 Ouvre cette URL sur ton téléphone : $URL" >> $GITHUB_STEP_SUMMARY
+
+      - name: Garder le serveur actif
+        run: |
+          echo "Serveur actif jusqu'à 6h ou arrêt manuel du workflow."
+          sleep 21000
